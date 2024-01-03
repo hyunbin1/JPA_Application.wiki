@@ -16,4 +16,50 @@
 15. API에서는 절대로 엔티티를 사용하거나 반환하면 안된다. 
 16. 엔티티라는 것은 어디든지 많이 사용될 수 있는 핵심적인 것이다. 그렇기때문에 엔티티에서 api 관련하여 notEmpty등을 처리하는 것이 아니라, 파라미터에서 사용하기 위해서는 DTO를 새로 만들어서 사용해야한다.
 17. 커멘드와 쿼리는 서로 분리하자. 정책적으로. 
-18. @RestController는 @Controller + @ResponseBody 이므로 api 제작할때 사용하는 것이 유용하다. 
+**18. 매우 중요.** XToOne 관계에서 성능 최적화 하는 방법
+
+```java
+// postman aborted 오류는 무한루프로 인한 것이다. 양방향 연관관계에서는 dto를 만들어서 한 쪽은 필수적으로 jsonIgnore 해주어야한다.
+// lazy상태의 객체들로 인해 proxy 문제가 생긴다면, hibernate5 모듈을 설치 후 사용하지 않게 만들어주어야한다.
+    // build.gradle, application.java에도 빈 등록해주기 강제로 레이지 포스하는 건 성능에 좋지 않다.
+// 근본적인 문제를 해결하기 위해서는 불필요한 엔티티를 노출시키지 않는 dto를 만들면 해결이 된다.
+
+@GetMapping("/api/v1/simple-orders")
+public List<Orders> ordersV1() {
+    List<Orders> all = orderRepository.findAllOrders(new OrderSearch());
+    for(Orders order : all) {
+        order.getMember().getUsername(); // Lazy 강제 초기화
+        order.getDelivery().getAddress(); // Lazy 강제 초기화
+    }
+
+    return all;
+}
+```
+19. DTO에서 엔티티를 파라미터로 받는 것은 크게 문제가 되지 않는다. 중요하지 않은 곳에서 중요한 것을 의존하는건 크게 문제가 되지 않기 때문이다. 
+
+20. 조회 성능 최적화는 dto + fetchJoin을 사용하자.  실무에서 사용하려면 fetch Join은 무조건 100 % 이해하고 시작해야된다.
+
+21. repository에서 controller 의존관계가 생기면 큰일난다. 즉 repositry에서는 controller을 import 하면 안된다. 의존관계는 단방향으로 가야된다. 안으로 들어오거나 핵사곤 아키텍쳐처럼 다 바르는 것이 아니면 무조건 단방향으로 가야된다.
+
+22. query는 엔티티나 Address 등 임베더블만 반환이 가능하다. 따라서 dto를 반환하는 것이 불가능 하여 new operation 등을 사용해야한다. 
+
+```
+public List<OrderQuerySimpleDto> findOrderDtos() {
+    return entityManager.createQuery("select new jpabook.jpashop.repository.OrderQuerySimpleDto() " +
+                    "from Orders o " +
+                    "join o.member m " +
+                    "join o.delivery d", OrderQuerySimpleDto.class)
+                .getResultList();
+}
+```
+23. 쿼리 방식 선택 권장 순서
+    1. 엔티티를 DTO로 변환한다.
+    2. 페치 조인으로 성능을 최적화한다. -> 대부분 성능 이슈가 해결된다.
+    3. 그래도 안되면 DTO를 직접 조회하는 방법 사용한다.
+    4. 최후로는 JPA가 제공하는 네이티브 SQL or JDBC Template을 사용해서 sql을 직접 사용한다. 
+
+24. @RestController는 @Controller + @ResponseBody 이므로 api 제작할때 사용하는 것이 유용하다. 
+
+### 25. 컬렉션 조회 최적화(XTOMany)
+
+    컬렉션인 일대다 관계를 조회하고 최적화하는 방법을 알아보자. 
